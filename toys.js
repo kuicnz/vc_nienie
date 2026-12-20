@@ -6,12 +6,13 @@ const Toys = (() => {
       name: '桃桃猫爪',
       filling: '蜜桃奶油',
       kind: 'cream',
+      spill: 0.66,
       light: '#ffdfdb',
       mid: '#ff849e',
       dark: '#ce375f',
       tint: '#ff879f',
-      viscosity: 0.45,
-      elasticity: 0.16,
+      viscosity: 0.69,
+      elasticity: 0.46,
       resistance: 0.99,
       size: 24
     },
@@ -19,6 +20,7 @@ const Toys = (() => {
       name: '脆皮草莓',
       filling: '草莓爆浆',
       kind: 'juice',
+      spill: 1,
       light: '#ffb49f',
       mid: '#ff414e',
       dark: '#a60947',
@@ -30,27 +32,26 @@ const Toys = (() => {
     },
     {
       name: '太阳煎蛋',
-      filling: '流心蛋黄',
-      kind: 'mochi',
+      filling: '增稠蛋黄浆',
+      kind: 'starch',
       light: '#fff497',
       mid: '#ffb10e',
       dark: '#df6106',
       tint: '#ffaf20',
-      viscosity: 0.66,
+      viscosity: 0.25,
       elasticity: 0.28,
       resistance: 1.18,
       size: 29
     },
     {
       name: '抹茶蛙蛙',
-      filling: '气泡慕斯',
-      kind: 'foam',
+      filling: '抹茶软泥',
+      kind: 'clay',
       light: '#e5ffe5',
-      mid: '#90df8d',
-      dark: '#3a9952',
+      mid: '#78bf57',
+      dark: '#326f3a',
       tint: '#7fcf89',
-      viscosity: 0.38,
-      elasticity: 0.1,
+      solid: true,
       resistance: 0.89,
       size: 20
     },
@@ -59,11 +60,10 @@ const Toys = (() => {
       filling: '葡萄果冻',
       kind: 'jelly',
       light: '#efd6ff',
-      mid: '#b38afa',
-      dark: '#7e49be',
+      mid: '#9254ed',
+      dark: '#5224ac',
       tint: '#b88aec',
-      viscosity: 0.21,
-      elasticity: 0.68,
+      solid: true,
       resistance: 1.08,
       size: 27
     }
@@ -192,14 +192,35 @@ const Toys = (() => {
     [octopus, 'grape', 121, solid([[0, 8, 36, 30]]), 'pink', 20]
   ];
 
+  // Orthographic view with a slight tilt. The rear silhouette is offset
+  // from the front, exposing the curved return of the shell along the sides.
+  const sideHeight = [22, 22, 14, 25, 24];
+
+  function silhouette(index) {
+    const [shape, , , detail] = models[index];
+    const half = sideHeight[index] / 2;
+    return (x, y) => Math.max(shape(x, y + half), shape(x, y - half), detail(x, y + half));
+  }
+
+  // Height of the front surface above the mid-plane, in pouch units.
+  function elevation(index, x, y) {
+    const [shape, , depth, detail, , rise] = models[index];
+    y += sideHeight[index] / 2;
+    const crown = Math.sqrt(Math.max(0, shape(x, y) * depth));
+    const bump = Math.sqrt(Math.max(0, detail(x, y) * rise));
+    return 0.75 * crown + 0.56 * bump;
+  }
+
   // The gradient of a height field gives a per-pixel surface normal. The
   // different materials share a large softbox, a rim light and a peach bounce.
-  function bake(index, resolution) {
+  function bake(index, resolution, normals) {
     const [shape, color, depth, detail, accent, rise] = models[index];
     const sheet = canvas(resolution);
     const ctx = sheet.getContext('2d');
     const pixels = ctx.createImageData(resolution, resolution);
+    const side = sideHeight[index];
     const step = 400 / resolution;
+    const back = new Float32Array(resolution * resolution);
     const count = resolution * resolution;
     const base = new Float32Array(count),
       top = new Float32Array(count);
@@ -208,7 +229,8 @@ const Toys = (() => {
     const rng = random(523);
     for (let i = 0; i < count; i++) {
       const x = ((i % resolution) + 0.5) * step - 200;
-      const y = (Math.floor(i / resolution) + 0.5) * step - 200;
+      const y = (Math.floor(i / resolution) + 0.5) * step - 200 + side / 2;
+      back[i] = shape(x, y - side);
       const d = (base[i] = shape(x, y)),
         m = (top[i] = detail(x, y));
       height[i] = Math.sqrt(Math.max(0, d * depth));
@@ -217,8 +239,11 @@ const Toys = (() => {
     for (let i = 0; i < count; i++) {
       const d = base[i],
         m = top[i];
-      if (Math.max(d, m) < -step) continue;
+      const outline = Math.max(d, m, back[i]);
+      if (outline < -step) continue;
       const raised = m > 0;
+      const wall = !raised && d < 0;
+      const wallDepth = wall ? clamp(-d / Math.max(0.01, back[i] - d)) : 0;
       const colors = palettes[raised ? accent : color];
       const tilt = raised && index === 1 ? 0 : raised ? 0.32 : 1;
       let nx = (height[i - 1] - height[i + 1]) * tilt;
@@ -227,32 +252,56 @@ const Toys = (() => {
         nx += bump[i - 1] - bump[i + 1];
         ny += bump[i - resolution] - bump[i + resolution];
       }
+      if (wall) {
+        nx = base[i - 1] - base[i + 1];
+        ny = base[i - resolution] - base[i + resolution];
+      }
       const inv = 1 / Math.sqrt(nx * nx + ny * ny + 4 * step * step);
       nx *= inv;
       ny *= inv;
       const nz = 2 * step * inv;
+      if (normals) {
+        normals[4 * i] = (nx + 1) * 127.5;
+        normals[4 * i + 1] = (ny + 1) * 127.5;
+        normals[4 * i + 2] = nz * 255;
+        normals[4 * i + 3] = wall ? 0 : 255;
+      }
       const light = -0.38 * nx - 0.59 * ny + 0.71 * nz;
       const edge = raised ? m : d;
       const ao = raised ? 0 : clamp(1 + m / 18);
-      const hue = Math.min(
+      let hue = Math.min(
         2.999,
-        Math.max(0, (1 - light) * 1.88 + 0.96 * ao * ao + 0.69 * clamp(1 - edge / 4))
+        Math.max(0, (1 - light) * 2.06 + 1.11 * ao * ao + 0.46 * clamp(1 - edge / 5))
       );
+      if (wall) {
+        hue = Math.min(2.99, 1.86 + nx * 0.52 + wallDepth * 0.86);
+      } else if (!raised) {
+        // Keep the rounded transition from the crown into the turned edge.
+        const roll = clamp(1 - d / 14) * clamp((back[i] - d) / 9);
+        hue += (1.86 + nx * 0.52 - hue) * roll;
+      }
       const a = Math.floor(hue);
       const half = Math.max(0, -0.34 * nx - 0.44 * ny + 0.83 * nz);
-      const gloss = Math.pow(half, 14) * 0.18 + Math.pow(half, 135) * (raised ? 0.48 : 0.26);
+      const gloss = Math.pow(half, 14) * 0.23 + Math.pow(half, 105) * (raised ? 0.6 : 0.34);
       const bounce = 0.29 * Math.pow(Math.max(0, 0.32 * nx + 0.82 * ny + 0.46 * nz), 10);
-      const shine = gloss + bounce + 0.25 * Math.pow(1 - nz, 4);
+      // Glossy wax reflects the same long strip lights across every color.
+      const rim = clamp(1 - Math.abs(outline - 2.6) / 2.2);
+      const strip = clamp(1 - Math.abs(nx * 0.87 + ny * 0.49 + 0.74) / 0.072) * clamp(nz * 2 - 0.5);
+      const wrap = 0.38 * rim + 0.25 * clamp(1 - outline / 9);
+      const shine = wall
+        ? 0.21 * clamp(1 - Math.abs(wallDepth - 0.72) * 5) + wrap * 0.83
+        : gloss + bounce * 0.65 + wrap + strip * 0.23 + 0.14 * Math.pow(1 - nz, 4);
       const noise = (rng() - 0.5) * 3;
       for (let c = 0; c < 3; c++) {
         const channel = colors[a][c] * (1 - hue + a) + colors[a + 1][c] * (hue - a);
         pixels.data[4 * i + c] = channel + (255 - channel) * shine + noise;
       }
-      pixels.data[4 * i + 3] = 255 * clamp(0.5 + Math.max(d, m) / step);
+      pixels.data[4 * i + 3] = 255 * clamp(0.5 + outline / step);
     }
     ctx.putImageData(pixels, 0, 0);
     ctx.translate(resolution / 2, resolution / 2);
     ctx.scale(1 / step, 1 / step);
+    ctx.translate(0, -side / 2);
     decorate(ctx, index);
     return sheet;
   }
@@ -383,5 +432,5 @@ const Toys = (() => {
       }
     }
   }
-  return { catalog, canvas, random, rgb, bake, sparkle, oval, shape: (i) => models[i][0] };
+  return { catalog, canvas, random, rgb, bake, sparkle, oval, shape: silhouette, elevation };
 })();

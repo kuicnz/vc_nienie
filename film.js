@@ -123,106 +123,201 @@ const Film = (() => {
     }
   }
 
-  // Heat seals, wrinkles and the clear film are separate from the contents.
-  const side =
-    'M-211-250 L-211-219 Q-211-204-206-188 C-196-138-220-81-214-22 Q-211 20-214 60 C-216 98-201 153-207 191 L-211 218 L-211 250';
-  function bagShape() {
-    const outline = path(side);
-    for (let i = 0; i < 2; i++) {
-      const sign = i ? -1 : 1;
-      for (let j = 1; j <= 76; j++) outline.lineTo(sign * ((422 * j) / 76 - 211), sign * (250 + (j % 2) * 5));
-      if (!i) outline.lineTo(211, 218);
-      if (!i) {
-        outline.bezierCurveTo(201, 159, 215, 96, 214, 49);
-        outline.bezierCurveTo(209, -13, 221, -51, 210, -118);
-        outline.quadraticCurveTo(199, -171, 211, -218);
-        outline.lineTo(211, -250);
+  // The two faces share a displacement field. Pressure takes up slack from
+  // the edges, while shear moves a patch of film along with each fingertip.
+  function displace(contacts) {
+    return (x, y) => {
+      let shiftX = 0,
+        shiftY = 0,
+        weight = 0;
+      for (const t of contacts) {
+        const dx = t.x - x,
+          dy = t.y - y;
+        const r2 = dx * dx + dy * dy;
+        const tension = t.power * Math.exp(-r2 / 54000);
+        const pull = 0.125 + 0.16 * Math.exp(-r2 / 7600);
+        shiftX += tension * (dx * pull + t.dragX * 0.78);
+        shiftY += tension * (dy * pull + t.dragY * 0.78);
+        weight += tension;
       }
+
+      // The contents prop up the sides. Allow more travel along a seam than
+      // into the toy, and let the loose serrated ends curl farther in.
+      const overlap = Math.max(1, weight);
+      const limitX =
+        shiftX * x < 0
+          ? 10 + Math.max(0, 210 - Math.abs(x)) * 0.68
+          : 24 + Math.max(0, 155 - Math.abs(x)) * 0.5;
+      const limitY =
+        shiftY * y < 0 ? 9 + Math.abs(215 - Math.abs(y)) * 0.52 : 13 + (255 - Math.abs(y)) * 0.52;
+      return [
+        x + limitX * Math.tanh(shiftX / (limitX * overlap)),
+        y + limitY * Math.tanh(shiftY / (limitY * overlap))
+      ];
+    };
+  }
+
+  function line(point, coords) {
+    const p = new Path2D();
+    for (let i = 0; i < coords.length; i += 2) p.lineTo(...point(coords[i], coords[i + 1]));
+    return p;
+  }
+
+  function sideX(y) {
+    return 211 + 3 * Math.cos(y * 0.021) - 2 * Math.sin(y * 0.037);
+  }
+
+  function bagShape(point) {
+    const outline = new Path2D();
+    for (const s of [-1, 1]) {
+      outline.lineTo(...point(211 * s, 250 * s));
+      outline.lineTo(...point(211 * s, 218 * s));
+      for (let i = 0; i <= 32; i++) {
+        const y = 208 - i * 13;
+        outline.lineTo(...point(sideX(y) * s, y * s));
+      }
+      outline.lineTo(...point(211 * s, -218 * s));
+      for (let i = 0; i <= 76; i++)
+        outline.lineTo(...point(s * (211 - (422 * i) / 76), -s * (250 + 5 * (i % 2))));
     }
     outline.closePath();
     return outline;
   }
 
-  function seam(ctx, rng) {
-    const seal = gradient(ctx, 0, 216, 0, 255, [
-      [0, '#b5754e77'],
-      [0.04, '#fffeee'],
-      [0.11, '#fffc'],
-      [0.14, '#c8825066'],
-      [0.2, '#fff8e796'],
-      [0.62, '#fffc'],
-      [0.81, '#fff9e7ad'],
-      [0.87, '#cc814958'],
-      [0.9, '#fff'],
-      [1, '#fffc']
-    ]);
-    ctx.fillStyle = seal;
-    ctx.fillRect(-212, 216, 424, 40);
-    for (let i = -210; i < 211; i += 4.22) {
+  function seam(ctx, point, rng) {
+    function band(start, end) {
+      const ribbon = new Path2D();
+      for (let x = -220; x <= 220; x += 11) ribbon.lineTo(...point(x, start));
+      for (let x = 220; x >= -220; x -= 11) ribbon.lineTo(...point(x, end));
+      return ribbon;
+    }
+    paint(ctx, band(216, 260), '#fff9dfc8');
+    paint(ctx, band(215, 218), '#b5754e65');
+    paint(ctx, band(217, 221), '#fffffbed');
+    paint(ctx, band(243, 246), '#cc814958');
+    paint(ctx, band(246, 260), '#fffc');
+    stroke(ctx, band(211, 214), 1.2, '#fffef4be');
+    const shadows = new Path2D(),
+      highlights = new Path2D();
+    for (let x = -210; x < 211; x += 4.22) {
       const y = 223 + rng() * 2;
-      stroke(ctx, 'M' + i + ' ' + y + 'v19', 1.65, '#bb75353b');
-      stroke(ctx, 'M' + (i + 1.3) + ' ' + y + 'v19', 1.7, '#fffd');
+      shadows.moveTo(...point(x, y));
+      shadows.lineTo(...point(x, 243));
+      highlights.moveTo(...point(x + 1.4, y));
+      highlights.lineTo(...point(x + 1.4, 243));
     }
-    for (let y of [211, 214, 221, 246]) {
-      stroke(ctx, 'M-211 ' + y + 'h422', 2, '#fffef4be');
-    }
-    // Taut corners fold into long, thin triangular highlights.
-    for (let s of [1, -1]) {
-      ctx.save();
-      ctx.scale(s, 1);
-      for (let i = 0; i < 32; i++) {
+    stroke(ctx, shadows, 1.6, '#bb75353b');
+    stroke(ctx, highlights, 2, '#fffd');
+
+    for (const s of [1, -1]) {
+      const corner = (x, y) => point(s * x, y);
+      for (let i = 0; i < 27; i++) {
         const x = rng() * 202;
         const length = 11 + rng() * (38 + x * 0.23);
-        const v = x - (x / 205 - 0.15) * length * (0.3 + rng()) + (rng() - 0.5) * 22;
-        const y = 216 - length;
+        const u = x - (x / 205 - 0.15) * length * (0.3 + rng()) + (rng() - 0.5) * 22;
         const shine = rng() > 0.38;
-        const g = gradient(ctx, x, 215, v, y, [
+        const end = corner(u, 216 - length);
+        const g = gradient(ctx, ...corner(x, 215), ...end, [
           [0, shine ? '#ffffffe5' : '#cc8c5e61'],
-          [0.7, shine ? '#fff6' : '#d989550d'],
           [1, '#fff0']
         ]);
-        ctx.beginPath();
-        ctx.moveTo(x, 216);
-        ctx.lineTo(x + 3 + rng() * 9, 216);
-        ctx.lineTo(v, y);
-        ctx.closePath();
-        ctx.fillStyle = g;
-        ctx.fill();
+        paint(ctx, line(corner, [x, 216, x + 3 + rng() * 9, 216, u, 216 - length]), g);
       }
-      paint(ctx, 'M207 219L203 170L189 143L198 192L164 142L194 200L145 182Z', '#fffc');
-      paint(ctx, 'M185 163L192 191L145 163L198 204Z', '#bf806329');
-      paint(ctx, 'M205 214L132 170L166 199L104 168L157 203Z', '#ffffff91');
-      stroke(ctx, 'M144 166Q167 192 201 211', 2, '#fffe');
-      ctx.restore();
+      paint(
+        ctx,
+        line(corner, [207, 219, 203, 170, 189, 143, 198, 192, 164, 142, 194, 200, 145, 182]),
+        '#fffc'
+      );
+      paint(ctx, line(corner, [185, 163, 192, 191, 145, 163, 198, 204]), '#bf806329');
+      paint(ctx, line(corner, [205, 214, 132, 170, 166, 199, 104, 168, 157, 203]), '#ffffff91');
+      stroke(ctx, line(corner, [144, 166, 167, 190, 201, 211]), 2, '#fffe');
     }
   }
 
-  function edges(ctx) {
-    const strip = gradient(ctx, -216, 0, -157, 0, [
-      [0, '#ffdca666'],
-      [0.07, '#fffefaee'],
-      [0.13, '#fff6'],
-      [0.18, '#b3663e50'],
-      [0.23, '#fff6de55'],
-      [0.34, '#fff9'],
-      [0.48, '#ffd8bd20'],
-      [0.65, '#fffffb5c'],
-      [1, '#fff0']
-    ]);
-    ctx.fillStyle = strip;
-    ctx.fillRect(-220, -216, 64, 432);
-    paint(ctx, 'M-208-207L-196-167 Q-211-65-210-5L-198-55L-193-121L-176-160L-196-134Z', '#fffd');
-    paint(ctx, 'M-206-55L-206 102L-189 172 L-196 99 L-175 148 L-194 61Z', '#fff8');
-    paint(ctx, 'M-211 68L-196 132L-187 190L-197 167Z', '#ad674634');
-    paint(ctx, 'M-202 39L-185 95L-157 122L-189 77Z', '#fffb');
-    paint(ctx, 'M-191-130L-151-179L-182-125L-192-86Z', '#fff9');
-    stroke(ctx, 'M-206 23 Q-206 95-187 127M-204-68L-198-113', 3, '#fff');
-    stroke(ctx, 'M-191-80 Q-195-120-155-165', 4, '#fffe');
+  function edges(ctx, point) {
+    const strip = line(
+      point,
+      [-216, -216, -217, -96, -222, 0, -217, 97, -216, 216, -175, 134, -193, 0, -170, -137]
+    );
+    paint(ctx, strip, '#fffbeb77');
+    const glint = new Path2D(),
+      shade = new Path2D();
+    for (let y = -208; y <= 208; y += 13) {
+      const x = -sideX(-y);
+      glint.lineTo(...point(x + 3, y));
+      shade.lineTo(...point(x + 7, y));
+    }
+    stroke(ctx, glint, 3.5, '#fffef3de');
+    stroke(ctx, shade, 2.3, '#b5744938');
+    paint(
+      ctx,
+      line(
+        point,
+        [-208, -207, -196, -167, -208, -89, -210, -5, -198, -55, -193, -121, -176, -160, -196, -134]
+      ),
+      '#fffd'
+    );
+    paint(ctx, line(point, [-206, -55, -206, 102, -189, 172, -196, 99, -175, 148, -194, 61]), '#fff8');
+    paint(ctx, line(point, [-211, 68, -196, 132, -187, 190, -197, 167]), '#ad674634');
+    paint(ctx, line(point, [-202, 39, -185, 95, -157, 122, -189, 77]), '#fffb');
+    paint(ctx, line(point, [-191, -130, -151, -179, -182, -125, -192, -86]), '#fff9');
+    stroke(ctx, line(point, [-206, 23, -201, 80, -187, 127]), 3, '#fff');
+    stroke(ctx, line(point, [-204, -68, -198, -113]), 3, '#fff');
+    stroke(ctx, line(point, [-191, -80, -186, -118, -155, -165]), 4, '#fffe');
   }
 
-  function sticker(ctx, tint) {
+  // Reflected ribbons run between the rim of the dent and the heat seals.
+  // The trailing side tightens and shines more strongly during a drag.
+  function creases(ctx, point, t) {
     ctx.save();
-    ctx.translate(155, 144);
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const [x, y] = point(sx * (166 + sy * 13), sy * (190 - sx * 11));
+        const dx = x - t.x,
+          dy = y - t.y;
+        const length = Math.hypot(dx, dy);
+        if (length < 57) continue;
+        const ux = dx / length,
+          uy = dy / length;
+        const traction = -(ux * t.dragX + uy * t.dragY) / 65;
+        const bend = sx * sy * (16 + traction * 9);
+        const light = gradient(ctx, t.x, t.y, x, y, [
+          [0, '#ffffff00'],
+          [0.17, '#ffffffba'],
+          [0.37, '#ffffff46'],
+          [0.55, '#ffffff08'],
+          [0.86, '#ffffff83'],
+          [1, '#ffffff24']
+        ]);
+        ctx.globalAlpha = t.power * Math.min(0.84, Math.max(0.1, 0.52 + traction * 0.55));
+        const fold = new Path2D();
+        fold.moveTo(t.x + ux * 27, t.y + uy * 27);
+        fold.quadraticCurveTo(t.x + dx * 0.42 - uy * bend, t.y + dy * 0.42 + ux * bend, x, y);
+        fold.lineTo(t.x + dx * 0.45 - uy * bend, t.y + dy * 0.45 + ux * bend);
+        fold.lineTo(t.x + ux * 34 - uy * bend * 0.43, t.y + uy * 34 + ux * bend * 0.43);
+        stroke(ctx, fold, 1.5, '#9c544115');
+        paint(ctx, fold, light);
+      }
+    }
+    ctx.translate(t.x, t.y);
+    ctx.rotate(-0.48 + 0.003 * t.dragX);
+    ctx.globalAlpha = t.power;
+    const rim = new Path2D();
+    rim.ellipse(0, 0, 32, 37, 0, 0.55, 2.03);
+    stroke(ctx, rim, 6, '#ffffff4d');
+    stroke(ctx, rim, 2.5, '#ffffffdb');
+    const valley = new Path2D();
+    valley.ellipse(0, 0, 33, 39, 0, 3.8, 5.4);
+    stroke(ctx, valley, 3, '#87423832');
+    ctx.restore();
+  }
+
+  function sticker(ctx, tint, point) {
+    ctx.save();
+    const [x, y] = point(155, 144);
+    const [leftX, leftY] = point(124, 144);
+    const [topX, topY] = point(155, 113);
+    ctx.transform(0.5 + (x - leftX) / 62, (y - leftY) / 62, (x - topX) / 62, 0.5 + (y - topY) / 62, x, y);
     ctx.rotate(0.38);
     ctx.scale(1.35, 1.35);
     stroke(ctx, heart, 8, '#bc6a4c44');
@@ -254,42 +349,91 @@ const Film = (() => {
     return ctx;
   }
 
-  function draw(tint) {
-    const back = prepare(document.querySelector('#back'), 2);
-    const ctx = prepare(document.querySelector('#front'), 2);
-    const bag = bagShape(),
+  let back, front, tint, previous;
+  function draw(color) {
+    const ratio = Math.min(2, Math.max(1.25, devicePixelRatio));
+    back = prepare(document.querySelector('#back'), ratio);
+    front = prepare(document.querySelector('#front'), ratio);
+    tint = color;
+    previous = null;
+    deform(new Map());
+  }
+
+  function deform(touches) {
+    // Motion inside the pouch can continue under a stationary finger. Avoid
+    // rasterizing both layers again until the grip changes visibly.
+    if (!touches.size && previous?.length === 0) return;
+    const contacts = Array.from(touches.values(), ({ x, y, dragX, dragY, power }) => ({
+      x,
+      y,
+      dragX,
+      dragY,
+      power
+    }));
+    if (
+      previous?.length === contacts.length &&
+      contacts.every((t, i) => {
+        const p = previous[i];
+        return (
+          Math.abs(p.x - t.x) < 0.1 &&
+          Math.abs(p.y - t.y) < 0.1 &&
+          Math.abs(p.dragX - t.dragX) < 0.1 &&
+          Math.abs(p.dragY - t.dragY) < 0.1 &&
+          Math.abs(p.power - t.power) < 0.002
+        );
+      })
+    )
+      return;
+    previous = contacts;
+    const point = displace(contacts);
+    const bag = bagShape(point),
       rng = random(7);
+    const ratio = back.canvas.width / 500;
+    back.clearRect(-250, -280, 500, 560);
     back.shadowColor = '#a9693499';
-    back.shadowBlur = 24;
-    back.shadowOffsetX = 8;
-    back.shadowOffsetY = 18;
+    back.shadowBlur = 12 * ratio;
+    back.shadowOffsetX = 4 * ratio;
+    back.shadowOffsetY = 9 * ratio;
     paint(back, bag, '#fff7e7a8');
     back.shadowColor = 'transparent';
     stroke(back, bag, 3, '#ce904e7d');
-    stroke(ctx, bag, 2.4, '#fffff7');
-    ctx.save();
-    ctx.clip(bag);
-    for (let i = 0; i < 2; i++) {
-      edges(ctx);
-      seam(ctx, rng);
-      ctx.rotate(Math.PI);
+    front.clearRect(-250, -280, 500, 560);
+    stroke(front, bag, 2.4, '#fffff7');
+    front.save();
+    front.clip(bag);
+    for (const sign of [1, -1]) {
+      const project = (x, y) => point(x * sign, y * sign);
+      edges(front, project);
+      seam(front, project, rng);
     }
-    paint(ctx, 'M-204 88L-172-111L-67-212L-136-95Z', '#fffb');
-    paint(ctx, 'M-178-116Q-112-189 0-189L-118-167Z', '#fff9');
-    paint(ctx, 'M-92-216L-174-107L-116-153L13-212Z', '#fffa');
-    paint(ctx, 'M-206 92L-197-34L-112-180L-35-208Z', '#fff6');
-    paint(ctx, 'M137-185L199-140L207 36L184-73Z', '#fffa');
-    paint(ctx, 'M192 4L150 131L63 183L170 144Z', '#fff9');
-    paint(ctx, 'M-158 139Q-56 206 82 158Q-54 223-158 139', '#fffa');
-    paint(ctx, 'M-88 191L134 169L40 189L146 176L196 152L142 189Z', '#fffd');
-    stroke(ctx, 'M-187-27Q-178-81-145-114M-134-128L-121-139M-45 182Q-2 190 46 178', 4, '#fffe');
-    stroke(ctx, 'M176-102Q194-66 190-26M179 57Q172 86 157 102', 6, '#fffe');
-    sparkle(ctx, -161, 98, 12, '#fff');
-    sparkle(ctx, -146, 109, 6, '#fff');
-    sparkle(ctx, 130, -126, 15, '#fff');
-    ctx.restore();
-    sticker(ctx, tint);
+    paint(front, line(point, [-204, 88, -172, -111, -67, -212, -136, -95]), '#fffb');
+    paint(front, line(point, [-178, -116, -112, -174, 0, -189, -118, -167]), '#fff9');
+    paint(front, line(point, [-92, -216, -174, -107, -116, -153, 13, -212]), '#fffa');
+    paint(front, line(point, [-206, 92, -197, -34, -112, -180, -35, -208]), '#fff6');
+    paint(front, line(point, [137, -185, 199, -140, 207, 36, 184, -73]), '#fffa');
+    paint(front, line(point, [192, 4, 150, 131, 63, 183, 170, 144]), '#fff9');
+    const arc = new Path2D();
+    arc.moveTo(...point(-158, 139));
+    arc.quadraticCurveTo(...point(-56, 206), ...point(82, 158));
+    arc.quadraticCurveTo(...point(-54, 223), ...point(-158, 139));
+    paint(front, arc, '#fffa');
+    paint(front, line(point, [-88, 191, 134, 169, 40, 189, 146, 176, 196, 152, 142, 189]), '#fffd');
+    for (const coords of [
+      [-187, -27, -170, -76, -145, -114],
+      [-134, -128, -121, -139],
+      [-45, 182, -2, 186, 46, 178],
+      [176, -102, 188, -66, 190, -26],
+      [179, 57, 169, 86, 157, 102]
+    ]) {
+      stroke(front, line(point, coords), 4, '#fffe');
+    }
+    sparkle(front, ...point(-161, 98), 12, '#fff');
+    sparkle(front, ...point(-146, 109), 6, '#fff');
+    sparkle(front, ...point(130, -126), 15, '#fff');
+    for (const t of contacts) creases(front, point, t);
+    sticker(front, tint, point);
+    front.restore();
   }
 
-  return { logo, background, draw, prepare };
+  return { logo, background, draw, prepare, deform };
 })();

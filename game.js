@@ -4,7 +4,6 @@
   const bag = $('#bag'),
     toy = $('#toy'),
     guide = $('#instructions');
-  const front = $('#front');
   const film = Film.prepare($('#tension'), 1.5);
   const { catalog, oval, sparkle } = Toys;
   const sound = window.SquishSound;
@@ -23,7 +22,7 @@
       enabled = localStorage.getItem(key) !== 'off';
     } catch {}
     button.setAttribute('aria-pressed', enabled);
-    if (!enabled) apply(false);
+    if (!enabled) apply(false, true);
     button.addEventListener('click', () => {
       enabled = !enabled;
       button.setAttribute('aria-pressed', enabled);
@@ -37,9 +36,9 @@
   if (typeof navigator.vibrate === 'function') {
     haptics = true;
     $('#haptic').hidden = false;
-    preference($('#haptic'), 'nienie.vibration', (on) => {
+    preference($('#haptic'), 'nienie.vibration', (on, initial) => {
       haptics = on;
-      navigator.vibrate(on ? 16 : 0);
+      if (!initial) navigator.vibrate(on ? 16 : 0);
     });
   }
   preference($('#sound'), 'nienie.sound', (on) => {
@@ -49,10 +48,10 @@
 
   function feedback(t, count, burst) {
     const strength = Math.min(1, 0.15 + count * 0.13 + t.speed * 0.02);
-    if (count) sound.crack(t.x / 210, strength, model.spec.kind);
-    if (burst) sound.burst(t.x / 210, strength, model.spec.kind);
+    if (count) sound.crack(t.x / 215, strength, model.spec.kind, count);
+    if (burst) sound.burst(t.x / 215, strength, model.spec.kind, count, t.jam || 0);
     const now = performance.now();
-    if (haptics && now - lastBuzz > 70) {
+    if (haptics && now - lastBuzz > 70 && navigator.userActivation?.hasBeenActive !== false) {
       navigator.vibrate(burst && count ? [12, 23, 8] : 7);
       lastBuzz = now;
     }
@@ -73,12 +72,15 @@
   }
 
   function inclusions(p, spec) {
-    if (!p.free || p.bubble > (spec.kind === 'foam' ? 0.68 : 0.22)) return;
+    if (!p.free || p.bubble > (spec.solid ? 0.14 : 0.22)) return;
     const x = p.x,
       y = p.y;
     const r = 2 + p.decor * 5;
     film.globalAlpha = Math.min(1, p.cell.age * 0.09);
-    if (spec.kind === 'jelly' && p.decor > 0.4) {
+    if (spec.kind === 'clay') {
+      oval(film, x, y, r * 0.46, r * 0.29, p.decor * 6, '#45702e44');
+      oval(film, x, y + 1.2, r * 0.45, r * 0.18, p.decor * 6, '#f9fda176');
+    } else if (spec.kind === 'jelly' && p.decor > 0.4) {
       film.save();
       film.translate(x, y);
       film.rotate(p.decor * 7 + p.x * 0.017);
@@ -91,7 +93,7 @@
       film.restore();
     } else if (p.decor > 0.84 && spec.kind === 'cream') {
       sparkle(film, x, y, r, p.bubble > 0.15 ? '#fff7b6' : '#fff');
-    } else if (spec.kind === 'foam' || p.decor < 0.45) {
+    } else if (p.decor < 0.45) {
       oval(film, x, y, r, r, 0, '#fff5');
       oval(film, x - r * 0.3, y - r * 0.38, r * 0.4, r * 0.21, -0.58, '#fff');
       film.beginPath();
@@ -108,54 +110,12 @@
     film.save();
     film.translate(t.x, t.y);
     film.globalAlpha = Math.min(1, t.power);
-    const dent = film.createRadialGradient(-8, -10, 0, 0, 0, 68);
-    dent.addColorStop(0, '#7d342e63');
+    const dent = film.createRadialGradient(-8, -10, 0, 0, 0, 49);
+    dent.addColorStop(0, '#7d342e45');
     dent.addColorStop(0.48, '#6f2e2b31');
     dent.addColorStop(0.72, '#ffffff40');
     dent.addColorStop(1, '#ffffff00');
-    oval(film, 0, 0, 68, 68, 0, dent);
-    film.rotate(Math.sin(t.x * 0.014) * 0.35);
-    // A dragging finger pulls longer folds behind it.
-    const grip = Math.hypot(t.dragX, t.dragY);
-    if (grip > 1) {
-      film.save();
-      film.rotate(Math.atan2(-t.dragY, -t.dragX));
-      film.globalAlpha *= Math.min(1, grip * 0.038);
-      for (const angle of [-0.62, -0.19, 0.16, 0.83]) {
-        film.save();
-        film.rotate(angle);
-        const length = 60 + grip * 1.65;
-        const streak = film.createLinearGradient(26, 0, length, 0);
-        streak.addColorStop(0, '#ffffff18');
-        streak.addColorStop(0.49, '#ffffffb3');
-        streak.addColorStop(1, '#ffffff00');
-        film.beginPath();
-        film.moveTo(26, 0);
-        film.quadraticCurveTo(length * 0.54, 12, length, -2);
-        film.lineTo(length * 0.6, 0);
-        film.fillStyle = streak;
-        film.fill();
-        film.restore();
-      }
-      film.restore();
-    }
-    for (let i = 0; i < 13; i++) {
-      film.rotate(2.41);
-      const length = 56 + ((i * 37) % 56) * t.power;
-      const start = 22 + ((i * 13) % 17);
-      film.fillStyle = i % 3 === 0 ? '#ffffff96' : '#ffffff59';
-      film.beginPath();
-      film.moveTo(start, 2);
-      film.quadraticCurveTo(57, 5, length, 17);
-      film.lineTo(length * 0.58, 7);
-      film.fill();
-    }
-    film.rotate(1.2);
-    film.strokeStyle = '#fff9';
-    film.lineWidth = 3;
-    film.beginPath();
-    film.arc(0, 0, 35, 0.25, 1.17);
-    film.stroke();
+    oval(film, 0, 0, 49, 49, 0, dent);
     film.restore();
   }
 
@@ -194,21 +154,9 @@
       }
     }
     film.globalAlpha = 1;
-    let pullX = 0,
-      pullY = 0,
-      load = 0;
-    for (const t of model.touches.values()) {
-      tension(t);
-      load += t.power;
-      pullX += t.dragX * t.power;
-      pullY += t.dragY * t.power;
-    }
-    const offset = 0.08 / Math.max(1, load);
-    const stretch = Math.min(2, load) * 0.007;
-    front.style.transform = load
-      ? `translate(${pullX * offset}px,${pullY * offset}px) scale(${1 + stretch},${1 + stretch * 0.4})`
-      : '';
+    for (const t of model.touches.values()) tension(t);
     film.restore();
+    Film.deform(model.touches);
   }
 
   function tick(now) {
@@ -233,7 +181,12 @@
     if (changed) {
       draw();
       for (const t of model.touches.values()) {
-        if (!t.up) sound.rub(t.x / 210, Math.min(1, t.speed / 15), model.spec.kind);
+        if (t.up) continue;
+        if (!t.strained && t.power > 0.345) {
+          sound.strain(t.x / 215, t.power, model.spec.kind);
+          t.strained = true;
+        }
+        sound.rub(t.x / 215, Math.min(1, t.speed / 15), model.spec.kind, t.wet, t.jam || 0);
       }
     }
     if (idle < 132) frame = requestAnimationFrame(tick);
@@ -243,7 +196,7 @@
     if (model.touches.has(id)) release(id);
     model.press(id, x, y, force);
     sound.unlock();
-    sound.press(x / 210, model.spec.kind);
+    sound.press(x / 215, model.spec.kind);
     document.body.classList.add('playing');
     if (!frame) {
       previousTime = performance.now();
@@ -261,7 +214,7 @@
     model.touches.delete(id);
     t.id = Symbol();
     model.touches.set(t.id, t);
-    sound.release(t.x / 210, model.spec.kind);
+    sound.release(t.x / 215, model.spec.kind, t.power, t.wet || !!t.burst);
   }
 
   function point(event) {
@@ -271,8 +224,8 @@
     const matrix = new DOMMatrixReadOnly(getComputedStyle(bag).transform).inverse();
     const scale = 500 / bag.offsetWidth;
     return {
-      x: Math.max(-201, Math.min(201, (x * matrix.a + y * matrix.c) * scale)),
-      y: Math.max(-211, Math.min(211, (x * matrix.b + y * matrix.d) * scale))
+      x: Math.max(-215, Math.min(215, (x * matrix.a + y * matrix.c) * scale)),
+      y: Math.max(-250, Math.min(250, (x * matrix.b + y * matrix.d) * scale))
     };
   }
 
@@ -324,10 +277,13 @@
     model = new Squishy(index, feedback);
     const spec = model.spec;
     controls.forEach((button, i) => button.setAttribute('aria-pressed', i === index));
-    toy.setAttribute('aria-label', spec.name + '，按住挤压，拖动揉捏，空格键捏一下');
+    toy.setAttribute('aria-label', spec.name + '，按住挤压，拖动揉捏，长按空格键挤破脆壳');
     $('#flavor').textContent = spec.name + ' · ' + spec.filling;
     if (selected !== index) {
-      textures[index] ||= Toys.bake(index, 800);
+      if (!textures[index]) {
+        const normals = new Uint8Array(800 * 800 * 4);
+        textures[index] = { art: Toys.bake(index, 800, normals), normals };
+      }
       Film.draw(spec.tint);
     }
     selected = index;
