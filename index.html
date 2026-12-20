@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#fff1ce" />
+    <title>脆皮捏捏</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="toys.js"></script>
+    <script defer src="film.js"></script>
+    <script defer src="sound.js"></script>
+    <script defer src="physics.js"></script>
+    <script defer src="renderer.js"></script>
+    <script defer src="game.js"></script>
+  </head>
+  <body>
+    <canvas id="confetti" aria-hidden="true"></canvas>
+    <header>
+      <h1><canvas id="logo" width="952" height="280">脆皮捏捏</canvas></h1>
+      <div class="settings">
+        <button id="sound" aria-label="音效" aria-pressed="true" title="音效">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path fill="currentColor" d="M4 11h4l7-6q2-1 2 1v20q0 2-2 1l-7-6H4q-2 0-2-2v-6q0-2 2-2Z" />
+            <path class="on" d="M21 11q4 5 0 10M25 6q8 10 0 20" />
+            <path class="off" d="m22 13 7 7m0-7-7 7" />
+          </svg>
+        </button>
+        <button id="haptic" hidden aria-label="振动" aria-pressed="true" title="振动">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="9" y="5" width="14" height="22" rx="3" />
+            <path d="M15 23h2" />
+            <path class="on" d="M4 10q-3 6 0 12M28 10q3 6 0 12" />
+            <path class="off" d="M4 4l24 24" />
+          </svg>
+        </button>
+        <button id="help" aria-label="怎么玩" title="怎么玩" aria-haspopup="dialog">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path stroke-width="4.5" d="M9.5 10C9.5 2 23 2 23 10c0 6-7 5-7 10" />
+            <circle cx="16" cy="26" r="2.5" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <div id="stage">
+        <div id="bag">
+          <canvas id="back" aria-hidden="true"></canvas>
+          <canvas id="toy" tabindex="0" aria-label="桃桃猫爪，按住挤压，拖动揉捏，空格键捏一下"></canvas>
+          <canvas id="tension" aria-hidden="true"></canvas>
+          <canvas id="front" aria-hidden="true"></canvas>
+        </div>
+      </div>
+      <div id="hint">
+        <svg viewBox="0 0 28 28" aria-hidden="true">
+          <path
+            d="M8 13V6a2 2 0 0 1 4 0v5a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v1a2 2 0 0 1 4 1v4c0 5-3 8-8 8h-1q-4 0-7-4l-5-6q-1-3 2-3l3 2Z"
+            fill="#fffaf1"
+          />
+          <path d="M4 8H2m3-4L3 2m12 2 2-2" />
+        </svg>
+        <span>按住挤压，拖动揉捏</span>
+      </div>
+      <div id="flavor" role="status"></div>
+      <nav aria-label="切换捏捏">
+        <div id="choices"></div>
+        <button id="reset" aria-label="重新捏一个" title="重新捏一个">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M5.5 14A11 11 0 1 1 8 24M5 5v9h9" stroke-width="4.2" />
+          </svg>
+        </button>
+      </nav>
+    </main>
+    <dialog id="instructions" aria-labelledby="guide-title">
+      <form method="dialog">
+        <h2 id="guide-title">怎么玩？</h2>
+        <p><b>轻点</b>，听脆皮咔嚓裂开。</p>
+        <p><b>按住</b>，把夹心挤出来。拖动手指，让碎片和夹心揉在一起。</p>
+        <p><b>多指合拢或拉开</b>，感受不同夹心的流动和回弹。</p>
+        <p>点下方的捏捏换口味，点回转箭头再来一个。</p>
+        <button autofocus>开捏！</button>
+      </form>
+    </dialog>
+  </body>
+</html>
